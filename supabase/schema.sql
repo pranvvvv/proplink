@@ -216,3 +216,9 @@ create policy "media read own folder" on storage.objects for select to authentic
 drop policy if exists "media delete own folder" on storage.objects;
 create policy "media delete own folder" on storage.objects for delete to authenticated
   using (bucket_id = 'media' and (storage.foldername(name))[1] = auth.uid()::text);
+
+-- ───────── backfill: profiles for anyone who signed up before this schema was applied ─────────
+insert into public.profiles (id, email, name, phone, company, role)
+select u.id, u.email, coalesce(u.raw_user_meta_data ->> 'name', ''), nullif(u.raw_user_meta_data ->> 'phone', ''),
+       nullif(u.raw_user_meta_data ->> 'company', ''), nullif(u.raw_user_meta_data ->> 'role', '')
+from auth.users u on conflict (id) do nothing;

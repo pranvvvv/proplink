@@ -77,7 +77,11 @@ export async function updateListing(id: string, userId: string, patch: { data?: 
 }
 
 export async function deleteListing(id: string, userId: string) {
-  const { data } = await (await sb()).from("listings").delete().eq("id", id).eq("user_id", userId).select("id");
+  const supabase = await sb();
+  // Cascade deletes the media rows but not the files in Storage — remove them or they eat the 1 GB free quota forever.
+  const { data: files } = await supabase.from("media").select("file").eq("listing_id", id).eq("user_id", userId);
+  if (files?.length) await supabase.storage.from("media").remove(files.map((f) => f.file as string));
+  const { data } = await supabase.from("listings").delete().eq("id", id).eq("user_id", userId).select("id");
   return (data?.length ?? 0) > 0;
 }
 
@@ -109,7 +113,15 @@ export async function listingsForUser(userId: string) {
   });
 }
 
-export async function bumpViews(slug: string) {
+const seen = new Map<string, number>();
+
+/** Counts a view at most once per visitor per listing per 30 min, so refreshes and bots don't burn database writes. */
+export async function bumpViews(slug: string, visitor: string) {
+  const key = `${visitor}:${slug}`;
+  const t = Date.now();
+  if ((seen.get(key) || 0) > t - 30 * 60_000) return;
+  if (seen.size > 5000) for (const [k, v] of seen) if (v < t - 30 * 60_000) seen.delete(k);
+  seen.set(key, t);
   await (await sb()).rpc("bump_views", { p_slug: slug });
 }
 
@@ -128,10 +140,16 @@ export async function addLead(listingId: string, name: string, phone: string, me
   if (error) throw new Error(error.message);
 }
 
-export async function leadsForUser(userId: string, listingId?: string): Promise<Lead[]> {
+export async function leadCount(userId: string) {
+  // head:true returns only the count — no rows transferred.
+  const { count } = await (await sb()).from("leads").select("id, listings!inner(user_id)", { count: "exact", head: true }).eq("listings.user_id", userId);
+  return count ?? 0;
+}
+
+export async function leadsForUser(userId: string, listingId?: string, limit = 100): Promise<Lead[]> {
   let q = (await sb()).from("leads").select("*, listings!inner(title, slug, user_id)").eq("listings.user_id", userId);
   if (listingId) q = q.eq("listing_id", listingId);
-  const { data } = await q.order("created_at", { ascending: false }).limit(500);
+  const { data } = await q.order("created_at", { ascending: false }).limit(limit);
   return (data || []).map((r) => {
     const { listings, ...ld } = r as Lead & { listings: { title: string; slug: string } };
     return { ...ld, listing_title: listings?.title, listing_slug: listings?.slug };

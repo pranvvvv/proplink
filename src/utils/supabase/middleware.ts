@@ -21,7 +21,7 @@ export const createClient = async (request: NextRequest) => {
     },
   });
 
-  // Must be called: this is what actually validates and refreshes the session.
-  await supabase.auth.getUser();
+  // getClaims() verifies the JWT locally (no Supabase round-trip) and only refreshes the token when it is about to expire.
+  await supabase.auth.getClaims();
   return supabaseResponse;
 };

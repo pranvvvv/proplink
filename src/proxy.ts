@@ -6,5 +6,6 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|sw.js|icons/|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
+  // Free-tier saver: public pages (home, shared listings) never touch Supabase auth here.
+  matcher: ["/dashboard/:path*", "/billing/:path*", "/admin/:path*", "/login", "/signup", "/api/auth/:path*"],
 };

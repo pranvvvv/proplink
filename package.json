@@ -15,6 +15,7 @@
     "@stylexjs/stylex": "^0.19.2",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.120.1",
+    "framer-motion": "^15.0.3",
     "lucide-react": "^1.93.0",
     "nanoid": "^6.0.2",
     "next": "16.5.2",

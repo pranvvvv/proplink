@@ -44,7 +44,13 @@ export async function POST(req: Request) {
   const ext = EXT[mime] || (path.extname(file.name).slice(1).replace(/[^a-z0-9]/gi, "").toLowerCase() || "bin");
   const rel = `${r.user.id}/${id}.${ext}`;
   const supabase = await sb();
-  const up = await supabase.storage.from("media").upload(rel, Buffer.from(await file.arrayBuffer()), { contentType: mime, upsert: false });
+  // Free-tier saver: files uploaded but never attached to a listing (abandoned drafts) are removed after a day.
+  const { data: stale } = await supabase.from("media").select("id, file").is("listing_id", null).lt("created_at", now() - 24 * 3600_000).limit(50);
+  if (stale?.length) {
+    await supabase.storage.from("media").remove(stale.map((s) => s.file as string));
+    await supabase.from("media").delete().in("id", stale.map((s) => s.id as string));
+  }
+  const up = await supabase.storage.from("media").upload(rel, Buffer.from(await file.arrayBuffer()), { contentType: mime, upsert: false, cacheControl: "31536000" });
   if (up.error) return fail("Upload failed — please try again.", 502);
   const name = (file.name || `file.${ext}`).slice(0, 200);
   const ins = await supabase.from("media").insert({ id, user_id: r.user.id, listing_id: null, kind, file: rel, original_name: name, mime, size: file.size, label: null, sort: 0, created_at: now() });

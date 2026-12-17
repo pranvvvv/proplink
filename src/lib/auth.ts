@@ -54,8 +54,10 @@ export async function endSession() {
 }
 
 export const currentUser = cache(async (): Promise<User | null> => {
-  const { data } = await (await sb()).auth.getUser();
-  return data.user ? profile(data.user.id) : null;
+  // getClaims() checks the signed JWT locally — one fewer Supabase request per page view than getUser().
+  const { data } = await (await sb()).auth.getClaims();
+  const id = data?.claims?.sub;
+  return id ? profile(id) : null;
 });
 
 export function isAdmin(u: User | null) {

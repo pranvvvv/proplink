@@ -90,7 +90,7 @@ export default async function ListingPage({ params }: Props) {
       </main>
     );
   }
-  if (!isOwner) await bumpViews(l.slug);
+  if (!isOwner) await bumpViews(l.slug, ((await headers()).get("x-forwarded-for") || "local") + (await headers()).get("user-agent"));
   const pageUrl = `${await origin()}/p/${l.slug}`;
 
   const cat = categoryById(l.category)!;

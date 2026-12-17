@@ -68,16 +68,24 @@ export async function startCheckout(user: User) {
     const { data: existing } = await (await sb()).from("payments").select("*")
       .eq("user_id", user.id).eq("method", "upi-qr").eq("status", "created").gt("created_at", now() - 3600_000)
       .order("created_at", { ascending: false }).limit(1).maybeSingle();
-    const p = (existing as PaymentRow | null) || (await newPayment(user.id, "upi-qr"));
+    let p = existing as PaymentRow | null;
+    // Each open order carries a unique amount (₹349.01–349.99) so an incoming bank credit can be matched to exactly one customer.
+    if (!p || p.amount_paise === PLAN.pricePaise) {
+      const id = nanoid();
+      const orderId = `PL-${new Date().toISOString().slice(0, 10).replace(/-/g, "")}-${orderSuffix()}`;
+      const { data: amount, error } = await (await sb()).rpc("create_upi_order", { p_id: id, p_order: orderId });
+      if (error) throw new Error(error.message);
+      p = { id, user_id: user.id, order_id: orderId, amount_paise: amount as number, method: "upi-qr", utr: null, status: "created", provider_txn: null, created_at: now(), updated_at: now() };
+    }
     const qr = await generateUPIQR({
       vpa: process.env.UPI_VPA || "yourname@upi",
       name: process.env.UPI_PAYEE_NAME || "PropLink",
-      amount: PLAN.priceRupees,
+      amount: p.amount_paise / 100,
       orderId: p.order_id,
       note: `${PLAN.name} ${p.order_id}`,
       mode: "fixed",
     });
-    return { mode, orderId: p.order_id, qrImage: qr.qrImage, upiUri: qr.upiUri, links: buildIntentLinks(qr.upiUri), configured: upiConfigured() } as const;
+    return { mode, orderId: p.order_id, amountPaise: p.amount_paise, qrImage: qr.qrImage, upiUri: qr.upiUri, links: buildIntentLinks(qr.upiUri), configured: upiConfigured() } as const;
   }
   const client = pspClient()!;
   const p = await newPayment(user.id, mode);
@@ -159,4 +167,10 @@ export async function pendingPayments(): Promise<AdminPaymentRow[]> {
 export async function adminStats() {
   const { data } = await (await sb()).rpc("admin_stats");
   return (data || { users: 0, listings: 0, paying: 0, revenue: 0 }) as { users: number; listings: number; paying: number; revenue: number };
+}
+
+/** Status of one of the caller's own orders (RLS hides everyone else's). Used by the checkout screen to detect payment. */
+export async function orderStatus(orderId: string) {
+  const { data } = await (await sb()).from("payments").select("status").eq("order_id", orderId).maybeSingle();
+  return (data?.status as PaymentRow["status"] | undefined) ?? null;
 }
