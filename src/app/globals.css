@@ -1,26 +1,34 @@
-@import "tailwindcss";
+@layer reset, theme, base, astryx-base, astryx-theme, components, utilities;
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
+@import '@astryxdesign/theme-neutral/fonts.css';
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/preflight.css' layer(base);
+@import '@astryxdesign/core/reset.css';
+@import '@astryxdesign/core/astryx.css';
+@import '../theme/proplink.css';
+@import '@astryxdesign/core/tailwind-theme.css';
+@import 'tailwindcss/utilities.css' layer(utilities);
 
-@theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+@layer components {
+  html, body { height: auto; }
+  body {
+    background: var(--color-background-body);
+    color: var(--color-text-primary);
+    -webkit-font-smoothing: antialiased;
+  }
+  .pl-gradient-hero {
+    background:
+      radial-gradient(60rem 30rem at 15% -10%, color-mix(in oklab, var(--color-accent) 14%, transparent), transparent 70%),
+      radial-gradient(50rem 30rem at 100% 0%, color-mix(in oklab, var(--color-accent) 8%, transparent), transparent 70%);
+  }
+  .pl-scroll-x { scrollbar-width: none; }
+  .pl-scroll-x::-webkit-scrollbar { display: none; }
+  .pl-prose p { margin-block: 0 0.75rem; line-height: 1.7; }
+  @media (prefers-reduced-motion: reduce) {
+    * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+@layer utilities {
+  body[data-chatting="1"] [data-marketing] { display: none; }
 }
