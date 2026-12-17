@@ -1,13 +1,12 @@
-import fs from "node:fs/promises";
 import path from "node:path";
 import { nanoid } from "nanoid";
-import { db, now, UPLOAD_DIR } from "@/lib/db";
+import { sb, now } from "@/lib/db";
 import { json, fail, requireUser } from "@/lib/http";
 import type { MediaKind, MediaRef } from "@/lib/listing/schema";
 
 export const runtime = "nodejs";
 
-const LIMITS: Record<MediaKind, number> = { photo: 15, floorplan: 15, video: 300, doc: 30 }; // MB
+const LIMITS: Record<MediaKind, number> = { photo: 15, floorplan: 15, video: 50, doc: 30 }; // MB (Supabase free tier caps a single upload at 50 MB)
 const DOC_TYPES = new Set([
   "application/pdf", "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   "application/vnd.ms-excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -44,11 +43,15 @@ export async function POST(req: Request) {
   const id = nanoid();
   const ext = EXT[mime] || (path.extname(file.name).slice(1).replace(/[^a-z0-9]/gi, "").toLowerCase() || "bin");
   const rel = `${r.user.id}/${id}.${ext}`;
-  await fs.mkdir(path.join(UPLOAD_DIR, r.user.id), { recursive: true });
-  await fs.writeFile(path.join(UPLOAD_DIR, rel), Buffer.from(await file.arrayBuffer()));
+  const supabase = await sb();
+  const up = await supabase.storage.from("media").upload(rel, Buffer.from(await file.arrayBuffer()), { contentType: mime, upsert: false });
+  if (up.error) return fail("Upload failed — please try again.", 502);
   const name = (file.name || `file.${ext}`).slice(0, 200);
-  db().prepare("INSERT INTO media (id, user_id, listing_id, kind, file, original_name, mime, size, label, sort, created_at) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, NULL, 0, ?)")
-    .run(id, r.user.id, kind, rel, name, mime, file.size, now());
-  const ref: MediaRef = { id, kind, url: `/api/files/${rel}`, name, mime, size: file.size };
+  const ins = await supabase.from("media").insert({ id, user_id: r.user.id, listing_id: null, kind, file: rel, original_name: name, mime, size: file.size, label: null, sort: 0, created_at: now() });
+  if (ins.error) {
+    await supabase.storage.from("media").remove([rel]);
+    return fail("Upload failed — please try again.", 502);
+  }
+  const ref: MediaRef = { id, kind, url: supabase.storage.from("media").getPublicUrl(rel).data.publicUrl, name, mime, size: file.size };
   return json(ref);
 }

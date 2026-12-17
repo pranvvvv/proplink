@@ -14,7 +14,7 @@ export async function POST(req: Request) {
     return Response.redirect(`${appUrl()}/billing?status=${status.toLowerCase()}`, 303);
   }
   try {
-    const res = handleWebhook(raw, req.headers.get("x-verify") || "");
+    const res = await handleWebhook(raw, req.headers.get("x-verify") || "");
     return new Response(res.ok ? "OK" : "Unauthorized", { status: res.ok ? 200 : 401 });
   } catch {
     return new Response("Bad request", { status: 400 });

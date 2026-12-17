@@ -23,7 +23,7 @@ export default async function Billing({ searchParams }: { searchParams: Promise<
   if (!user || !header) redirect("/login?next=/billing");
   const { status } = await searchParams;
   const sub = header.sub;
-  const payments = paymentsForUser(user.id);
+  const payments = await paymentsForUser(user.id);
   const pending = payments.some((p) => p.status === "pending_review");
   return (
     <>

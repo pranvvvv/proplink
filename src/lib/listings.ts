@@ -1,14 +1,14 @@
 import "server-only";
 import { customAlphabet, nanoid } from "nanoid";
-import { db, now } from "./db";
+import { sb, now } from "./db";
 import { categoryById, type ListingData, type MediaRef } from "./listing/schema";
 import { makeTitle } from "./listing/format";
 
-export type ListingRow = {
+export type Listing = {
   id: string; slug: string; user_id: string; category: string; title: string;
-  data: string; status: "published" | "paused"; views: number; created_at: number; updated_at: number;
+  data: ListingData; status: "published" | "paused"; views: number; created_at: number; updated_at: number;
 };
-export type Listing = Omit<ListingRow, "data"> & { data: ListingData };
+export type PublicOwner = { name: string; phone: string | null; company: string | null; role: string | null; active: boolean };
 
 const shortId = customAlphabet("abcdefghjkmnpqrstuvwxyz23456789", 6);
 const MEDIA_KEYS = ["photos", "videos", "floorplans", "documents"] as const;
@@ -17,70 +17,100 @@ export function slugify(s: string) {
   return s.toLowerCase().normalize("NFKD").replace(/[^\w\s-]/g, "").trim().replace(/[\s_-]+/g, "-").slice(0, 60).replace(/-+$/, "");
 }
 
-const parse = (r: ListingRow | undefined): Listing | undefined => (r ? { ...r, data: JSON.parse(r.data) } : undefined);
-
-// Only keep media the user actually owns, and attach it to the listing.
-function sanitize(userId: string, data: ListingData): ListingData {
+// Only keep media the user actually owns (RLS already limits the media table to the caller's rows).
+async function sanitize(data: ListingData): Promise<ListingData> {
+  const supabase = await sb();
   const clean: ListingData = { ...data };
   delete clean.descriptionDraft;
+  const ids = MEDIA_KEYS.flatMap((k) => ((data[k] as MediaRef[] | undefined) || []).map((m) => m?.id).filter((x): x is string => typeof x === "string"));
+  const owned = new Set<string>();
+  if (ids.length) {
+    const { data: rows } = await supabase.from("media").select("id").in("id", ids);
+    (rows || []).forEach((r) => owned.add(r.id as string));
+  }
   for (const k of MEDIA_KEYS) {
     const arr = (data[k] as MediaRef[] | undefined) || [];
-    const owned = arr.filter((m) => m && typeof m.id === "string" &&
-      db().prepare("SELECT 1 FROM media WHERE id = ? AND user_id = ?").get(m.id, userId));
-    clean[k] = owned.map((m) => ({ id: m.id, kind: m.kind, url: m.url, name: String(m.name).slice(0, 200), label: m.label ? String(m.label).slice(0, 80) : undefined, mime: m.mime, size: m.size }));
+    clean[k] = arr.filter((m) => m && owned.has(m.id)).map((m) => ({
+      id: m.id, kind: m.kind, url: m.url, name: String(m.name).slice(0, 200),
+      label: m.label ? String(m.label).slice(0, 80) : undefined, mime: m.mime, size: m.size,
+    }));
   }
   return clean;
 }
 
-function linkMedia(listingId: string, userId: string, data: ListingData) {
-  const st = db().prepare("UPDATE media SET listing_id = ?, sort = ?, label = ? WHERE id = ? AND user_id = ?");
-  for (const k of MEDIA_KEYS) ((data[k] as MediaRef[]) || []).forEach((m, i) => st.run(listingId, i, m.label || null, m.id, userId));
+async function linkMedia(listingId: string, data: ListingData) {
+  const supabase = await sb();
+  const jobs: PromiseLike<unknown>[] = [];
+  for (const k of MEDIA_KEYS) {
+    ((data[k] as MediaRef[]) || []).forEach((m, i) => {
+      jobs.push(supabase.from("media").update({ listing_id: listingId, sort: i, label: m.label || null }).eq("id", m.id));
+    });
+  }
+  await Promise.all(jobs);
 }
 
-export function createListing(userId: string, category: string, data: ListingData): Listing {
+export async function createListing(userId: string, category: string, data: ListingData): Promise<Listing> {
   if (!categoryById(category)) throw new Error("Unknown listing type");
-  const clean = sanitize(userId, data);
+  const clean = await sanitize(data);
   const title = makeTitle(category, clean);
   const id = nanoid();
   const slug = `${slugify(title) || "listing"}-${shortId()}`;
   const t = now();
-  db().prepare(`INSERT INTO listings (id, slug, user_id, category, title, data, status, views, created_at, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, 'published', 0, ?, ?)`).run(id, slug, userId, category, title, JSON.stringify(clean), t, t);
-  linkMedia(id, userId, clean);
-  return getListing(id)!;
+  const { data: row, error } = await (await sb()).from("listings")
+    .insert({ id, slug, user_id: userId, category, title, data: clean, status: "published", views: 0, created_at: t, updated_at: t })
+    .select("*").single();
+  if (error) throw new Error(error.code === "42501" ? "Your free trial has ended. Subscribe to keep publishing." : error.message);
+  await linkMedia(id, clean);
+  return row as Listing;
 }
 
-export function updateListing(id: string, userId: string, patch: { data?: ListingData; title?: string; status?: "published" | "paused" }): Listing | undefined {
-  const cur = getListing(id);
+export async function updateListing(id: string, userId: string, patch: { data?: ListingData; title?: string; status?: "published" | "paused" }): Promise<Listing | undefined> {
+  const cur = await getListing(id);
   if (!cur || cur.user_id !== userId) return undefined;
-  const data = patch.data ? sanitize(userId, patch.data) : cur.data;
+  const data = patch.data ? await sanitize(patch.data) : cur.data;
   const title = (patch.title ?? cur.title).trim().slice(0, 140) || makeTitle(cur.category, data);
   const status = patch.status ?? cur.status;
-  db().prepare("UPDATE listings SET data = ?, title = ?, status = ?, updated_at = ? WHERE id = ?").run(JSON.stringify(data), title, status, now(), id);
-  if (patch.data) linkMedia(id, userId, data);
+  const { error } = await (await sb()).from("listings").update({ data, title, status, updated_at: now() }).eq("id", id).eq("user_id", userId);
+  if (error) throw new Error(error.message);
+  if (patch.data) await linkMedia(id, data);
   return getListing(id);
 }
 
-export function deleteListing(id: string, userId: string) {
-  return db().prepare("DELETE FROM listings WHERE id = ? AND user_id = ?").run(id, userId).changes > 0;
+export async function deleteListing(id: string, userId: string) {
+  const { data } = await (await sb()).from("listings").delete().eq("id", id).eq("user_id", userId).select("id");
+  return (data?.length ?? 0) > 0;
 }
 
-export function getListing(id: string) {
-  return parse(db().prepare("SELECT * FROM listings WHERE id = ?").get(id) as ListingRow | undefined);
+/** The caller's own listing (RLS hides everyone else's). */
+export async function getListing(id: string) {
+  const { data } = await (await sb()).from("listings").select("*").eq("id", id).maybeSingle();
+  return (data as Listing | null) ?? undefined;
 }
 
-export function getListingBySlug(slug: string) {
-  return parse(db().prepare("SELECT * FROM listings WHERE slug = ?").get(slug) as ListingRow | undefined);
+/** A published listing as the public sees it: private notes stripped, plus the owner's contact details. */
+export async function getPublicListing(slug: string): Promise<{ listing: Listing; owner: PublicOwner } | undefined> {
+  const { data } = await (await sb()).from("public_listings").select("*").eq("slug", slug).maybeSingle();
+  if (!data) return undefined;
+  const { owner_name, owner_phone, owner_company, owner_role, owner_active, ...listing } = data;
+  return { listing: listing as Listing, owner: { name: owner_name, phone: owner_phone, company: owner_company, role: owner_role, active: Boolean(owner_active) } };
 }
 
-export function listingsForUser(userId: string) {
-  const rows = db().prepare(`SELECT l.*, (SELECT COUNT(*) FROM leads WHERE listing_id = l.id) AS lead_count
-    FROM listings l WHERE user_id = ? ORDER BY updated_at DESC`).all(userId) as (ListingRow & { lead_count: number })[];
-  return rows.map((r) => ({ ...parse(r)!, lead_count: r.lead_count }));
+/** The caller's own listing by slug — lets owners preview paused / expired pages. */
+export async function getOwnListingBySlug(slug: string) {
+  const { data } = await (await sb()).from("listings").select("*").eq("slug", slug).maybeSingle();
+  return (data as Listing | null) ?? undefined;
 }
 
-export function bumpViews(id: string) {
-  db().prepare("UPDATE listings SET views = views + 1 WHERE id = ?").run(id);
+export async function listingsForUser(userId: string) {
+  const { data } = await (await sb()).from("listings").select("*, leads(count)").eq("user_id", userId).order("updated_at", { ascending: false });
+  return (data || []).map((r) => {
+    const { leads, ...l } = r as Listing & { leads: { count: number }[] };
+    return { ...l, lead_count: leads?.[0]?.count ?? 0 };
+  });
+}
+
+export async function bumpViews(slug: string) {
+  await (await sb()).rpc("bump_views", { p_slug: slug });
 }
 
 export function publicData(d: ListingData): ListingData {
@@ -91,13 +121,19 @@ export function publicData(d: ListingData): ListingData {
 
 export type Lead = { id: string; listing_id: string; name: string; phone: string; message: string | null; created_at: number; listing_title?: string; listing_slug?: string };
 
-export function addLead(listingId: string, name: string, phone: string, message?: string) {
-  db().prepare("INSERT INTO leads (id, listing_id, name, phone, message, created_at) VALUES (?, ?, ?, ?, ?, ?)")
-    .run(nanoid(), listingId, name.slice(0, 80), phone.slice(0, 20), message?.slice(0, 1000) || null, now());
+export async function addLead(listingId: string, name: string, phone: string, message?: string) {
+  const { error } = await (await sb()).from("leads").insert({
+    id: nanoid(), listing_id: listingId, name: name.slice(0, 80), phone: phone.slice(0, 20), message: message?.slice(0, 1000) || null, created_at: now(),
+  });
+  if (error) throw new Error(error.message);
 }
 
-export function leadsForUser(userId: string, listingId?: string): Lead[] {
-  return db().prepare(`SELECT ld.*, l.title AS listing_title, l.slug AS listing_slug FROM leads ld JOIN listings l ON l.id = ld.listing_id
-    WHERE l.user_id = ? ${listingId ? "AND l.id = ?" : ""} ORDER BY ld.created_at DESC LIMIT 500`)
-    .all(...(listingId ? [userId, listingId] : [userId])) as Lead[];
+export async function leadsForUser(userId: string, listingId?: string): Promise<Lead[]> {
+  let q = (await sb()).from("leads").select("*, listings!inner(title, slug, user_id)").eq("listings.user_id", userId);
+  if (listingId) q = q.eq("listing_id", listingId);
+  const { data } = await q.order("created_at", { ascending: false }).limit(500);
+  return (data || []).map((r) => {
+    const { listings, ...ld } = r as Lead & { listings: { title: string; slug: string } };
+    return { ...ld, listing_title: listings?.title, listing_slug: listings?.slug };
+  });
 }

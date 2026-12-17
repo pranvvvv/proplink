@@ -30,7 +30,7 @@ const FAQ = [
   ["Do my clients need to install anything?", "No. They open the link in any browser — WhatsApp, SMS, email, anywhere."],
   ["What happens after the 3-day trial?", `Subscribe for ₹${PLAN.priceRupees}/month by UPI (GPay, PhonePe, Paytm, any bank app). If you don't, your links pause until you do — nothing is deleted.`],
   ["Can I edit a listing after sharing it?", "Yes. Change the price, add photos or mark it sold — the same link updates instantly."],
-  ["Is there a limit on listings or photos?", "No listing limit on the Pro plan. Photos up to 15 MB each, videos up to 300 MB, documents up to 30 MB."],
+  ["Is there a limit on listings or photos?", "No listing limit on the Pro plan. Photos up to 15 MB each, videos up to 50 MB, documents up to 30 MB."],
 ];
 
 export default async function Home() {

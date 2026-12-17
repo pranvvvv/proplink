@@ -1,4 +1,4 @@
-import { db } from "@/lib/db";
+import { sb } from "@/lib/db";
 import { json, fail, requireUser } from "@/lib/http";
 
 export async function PATCH(req: Request) {
@@ -9,7 +9,11 @@ export async function PATCH(req: Request) {
   const phone = String(b.phone ?? r.user.phone ?? "").replace(/[^\d]/g, "").slice(-10);
   if (name.length < 2) return fail("Please enter your name.");
   if (phone && phone.length !== 10) return fail("Please enter a valid 10-digit mobile number.");
-  db().prepare("UPDATE users SET name = ?, phone = ?, company = ?, role = ? WHERE id = ?")
-    .run(name, phone || null, String(b.company ?? r.user.company ?? "").trim() || null, String(b.role ?? r.user.role ?? "") || null, r.user.id);
+  const { error } = await (await sb()).from("profiles").update({
+    name, phone: phone || null,
+    company: String(b.company ?? r.user.company ?? "").trim() || null,
+    role: String(b.role ?? r.user.role ?? "") || null,
+  }).eq("id", r.user.id);
+  if (error) return fail(error.message, 500);
   return json({ ok: true });
 }

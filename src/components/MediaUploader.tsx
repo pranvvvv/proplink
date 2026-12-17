@@ -116,7 +116,7 @@ export function MediaUploader({ kind, value, onChange }: { kind: MediaKind; valu
         <UploadCloud size={28} className="text-accent" aria-hidden />
         <Text weight="semibold">Drop {NOUN[kind]} here or tap to choose</Text>
         <Text type="supporting" color="secondary">
-          {kind === "video" ? "MP4 / MOV up to 300 MB" : kind === "doc" ? "PDF, Word, Excel or images · up to 30 MB" : "JPG / PNG — we optimise them automatically"}
+          {kind === "video" ? "MP4 / MOV up to 50 MB" : kind === "doc" ? "PDF, Word, Excel or images · up to 30 MB" : "JPG / PNG — we optimise them automatically"}
         </Text>
         <input ref={input} type="file" multiple accept={ACCEPT[kind]} className="sr-only"
           onChange={(e) => { if (e.target.files?.length) addFiles(e.target.files); e.target.value = ""; }} />

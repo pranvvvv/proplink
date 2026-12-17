@@ -1,4 +1,4 @@
-import { createUser, startSession } from "@/lib/auth";
+import { createUser } from "@/lib/auth";
 import { json, fail } from "@/lib/http";
 
 export async function POST(req: Request) {
@@ -13,9 +13,10 @@ export async function POST(req: Request) {
   if (password.length < 6) return fail("Password must be at least 6 characters.");
   try {
     const user = await createUser({ name, email, password, phone: phone.slice(-10), company: b.company, role: b.role });
-    await startSession(user.id);
     return json({ user: { id: user.id, name: user.name, email: user.email, phone: user.phone, company: user.company } });
   } catch (e) {
-    return fail((e as Error).message, 409);
+    const m = (e as Error).message;
+    if (m === "EMAIL_CONFIRMATION_REQUIRED") return fail("Account created — check your email and click the confirmation link, then log in.", 202);
+    return fail(m, 409);
   }
 }

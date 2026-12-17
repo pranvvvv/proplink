@@ -6,7 +6,7 @@ export async function POST(req: Request) {
   if ("res" in r) return r.res;
   const b = await req.json().catch(() => ({}));
   try {
-    submitUtr(r.user.id, String(b.orderId || ""), String(b.utr || ""));
+    await submitUtr(r.user.id, String(b.orderId || ""), String(b.utr || ""));
     return json({ ok: true });
   } catch (e) {
     return fail((e as Error).message);

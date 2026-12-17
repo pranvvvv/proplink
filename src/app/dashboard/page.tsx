@@ -19,8 +19,9 @@ export const metadata = { title: "My listings" };
 export default async function Dashboard() {
   const { user, header } = await viewer();
   if (!user || !header) redirect("/login?next=/dashboard");
-  const listings = listingsForUser(user.id);
-  const leads = leadsForUser(user.id).slice(0, 50);
+  const listings = await listingsForUser(user.id);
+  const allLeads = await leadsForUser(user.id);
+  const leads = allLeads.slice(0, 50);
   const views = listings.reduce((a, l) => a + l.views, 0);
   const rows = listings.map((l) => {
     const p = headlinePrice(l.category, l.data);
@@ -47,7 +48,7 @@ export default async function Dashboard() {
           <Button label="New listing" variant="primary" icon={<Plus size={16} />} href="/?new=1" />
         </span>
         <dl className="grid grid-cols-3 overflow-hidden rounded-xl border border-border bg-card">
-          {[["Listings", listings.length], ["Total views", views], ["Leads", leadsForUser(user.id).length]].map(([k, v], i) => (
+          {[["Listings", listings.length], ["Total views", views], ["Leads", allLeads.length]].map(([k, v], i) => (
             <span key={k} className={`flex flex-col gap-1 p-4 sm:p-5 ${i ? "border-l border-border" : ""}`}>
               <dt><Text type="supporting" color="secondary">{k}</Text></dt>
               <dd className="text-2xl font-semibold tracking-tight text-primary sm:text-3xl">{v}</dd>

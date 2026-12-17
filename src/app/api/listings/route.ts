@@ -12,7 +12,7 @@ export async function POST(req: Request) {
   if (missing.length) return fail(`Missing: ${missing.map((m) => m.label).join(", ")}`);
   if (!Array.isArray(data.photos) || data.photos.length === 0) return fail("Add at least one photo.");
   try {
-    const l = createListing(r.user.id, category, data);
+    const l = await createListing(r.user.id, category, data);
     return json({ id: l.id, slug: l.slug, title: l.title });
   } catch (e) {
     return fail((e as Error).message);

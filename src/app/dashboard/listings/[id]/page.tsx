@@ -16,9 +16,9 @@ export default async function EditListing({ params }: { params: Promise<{ id: st
   const { user, header } = await viewer();
   const { id } = await params;
   if (!user) redirect(`/login?next=/dashboard/listings/${id}`);
-  const l = getListing(id);
+  const l = await getListing(id);
   if (!l || l.user_id !== user.id) notFound();
-  const leads = leadsForUser(user.id, l.id);
+  const leads = await leadsForUser(user.id, l.id);
   return (
     <>
       <SiteHeader user={header} active="dashboard" />

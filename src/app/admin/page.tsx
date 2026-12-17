@@ -5,19 +5,15 @@ import { SiteHeader } from "@/components/SiteHeader";
 import { AdminPayments } from "@/components/pages/AdminPayments";
 import { viewer } from "@/lib/session-view";
 import { isAdmin } from "@/lib/auth";
-import { pendingPayments } from "@/lib/billing";
-import { db } from "@/lib/db";
+import { pendingPayments, adminStats } from "@/lib/billing";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Admin" };
 
 export default async function Admin() {
-  // eslint-disable-next-line react-hooks/purity
-  const nowTs = Date.now();
   const { user, header } = await viewer();
   if (!isAdmin(user)) notFound();
-  const stats = db().prepare(`SELECT (SELECT COUNT(*) FROM users) users, (SELECT COUNT(*) FROM listings) listings, (SELECT COUNT(*) FROM users WHERE paid_until > ?) paying, (SELECT COALESCE(SUM(amount_paise),0) FROM payments WHERE status='success') revenue`)
-    .get(nowTs) as Record<string, number>;
+  const [stats, payments] = await Promise.all([adminStats(), pendingPayments()]);
   return (
     <>
       <SiteHeader user={header} active="admin" />
@@ -31,7 +27,7 @@ export default async function Admin() {
         <section className="flex flex-col gap-3">
           <Heading level={2}>UPI payments to verify</Heading>
           <Text color="secondary">Check each UTR against your bank / UPI app statement for ₹349 before approving. Approving adds 30 days to that user&apos;s plan.</Text>
-          <AdminPayments rows={pendingPayments()} />
+          <AdminPayments rows={payments} />
         </section>
       </main>
     </>

@@ -8,8 +8,8 @@ import { Badge } from "@astryxdesign/core/Badge";
 import { Button } from "@astryxdesign/core/Button";
 import { Markdown } from "@astryxdesign/core/Markdown";
 import { BadgeCheck, CheckCircle2, Download, Eye, FileText, MapPin, ShieldCheck, Sparkles, StickyNote } from "lucide-react";
-import { getListingBySlug, bumpViews, publicData } from "@/lib/listings";
-import { getUserById, currentUser } from "@/lib/auth";
+import { getPublicListing, getOwnListingBySlug, bumpViews, publicData } from "@/lib/listings";
+import { currentUser } from "@/lib/auth";
 import { subState } from "@/lib/plan";
 import { activeFields, categoryById, SECTION_LABELS, type ListingData, type MediaRef, type Section } from "@/lib/listing/schema";
 import { areaInSqft, displayValue, formatINR, headlinePrice, keyFacts, placeLine } from "@/lib/listing/format";
@@ -24,11 +24,16 @@ export const dynamic = "force-dynamic";
 type Props = { params: Promise<{ slug: string }> };
 
 async function load(slug: string) {
-  const l = getListingBySlug(slug);
-  if (!l) return null;
-  const owner = getUserById(l.user_id);
-  const live = l.status === "published" && owner && subState(owner).status !== "expired";
-  return { l, owner, live, data: publicData(l.data) };
+  const pub = await getPublicListing(slug);
+  if (pub) {
+    const { listing: l, owner } = pub;
+    return { l, owner, live: owner.active, data: publicData(l.data) };
+  }
+  // Paused listings are not public — but the owner can still preview them.
+  const me = await currentUser();
+  const own = me && (await getOwnListingBySlug(slug));
+  if (!me || !own) return null;
+  return { l: own, owner: { name: me.name, phone: me.phone, company: me.company, role: me.role, active: subState(me).status !== "expired" }, live: false, data: publicData(own.data) };
 }
 
 async function origin() {
@@ -85,7 +90,7 @@ export default async function ListingPage({ params }: Props) {
       </main>
     );
   }
-  if (!isOwner) bumpViews(l.id);
+  if (!isOwner) await bumpViews(l.slug);
   const pageUrl = `${await origin()}/p/${l.slug}`;
 
   const cat = categoryById(l.category)!;
