@@ -43,3 +43,7 @@ next-env.d.ts
 
 # app data (database + uploads)
 /data
+
+# saved browser pages
+Untitled query*
+*_files/
